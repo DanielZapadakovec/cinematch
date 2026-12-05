@@ -1,7 +1,8 @@
 /*
  * Thin wrapper around Capacitor plugins. In a browser every call is a no-op
  * (or a web fallback), inside the Android/iOS app it uses the native plugin.
- * Plugins used (installed by package.json): App, Haptics, StatusBar, SplashScreen, Share.
+ * Plugins used (installed by package.json): App, Haptics, StatusBar, SplashScreen, Share,
+ * Filesystem (share images), LocalNotifications (reminders).
  */
 window.Native = (() => {
   const C = window.Capacitor;
@@ -21,10 +22,39 @@ window.Native = (() => {
       safe(() => P.StatusBar.setStyle({ style: 'DARK' }));
     },
     hideSplash() { safe(() => P.SplashScreen && P.SplashScreen.hide()); },
-    async share(text) {
-      if (P.Share) return P.Share.share({ title: 'CineMatch', text });
-      if (navigator.share) return navigator.share({ title: 'CineMatch', text });
+    /* share an image (data URL) with text: Android share sheet in the app, Web Share in browsers */
+    async shareFile({ title, text, url, dataUrl, name }) {
+      if (native && P.Share) {
+        let files;
+        if (dataUrl && P.Filesystem) {
+          const r = await P.Filesystem.writeFile({ path: name || 'cinematch.png', data: dataUrl.split(',')[1], directory: 'CACHE' });
+          files = [r.uri];
+        }
+        return P.Share.share({ title, text, url, files, dialogTitle: 'Share' });
+      }
+      if (navigator.share) {
+        if (dataUrl && navigator.canShare) {
+          const blob = await (await fetch(dataUrl)).blob(), file = new File([blob], name || 'cinematch.png', { type: 'image/png' });
+          if (navigator.canShare({ files: [file] })) return navigator.share({ title, text: text + (url ? ' ' + url : ''), files: [file] });
+        }
+        return navigator.share({ title, text, url });
+      }
       throw new Error('no share');
-    }
+    },
+    canNotify: () => native && !!P.LocalNotifications,
+    async notifyPermission() {
+      if (!P.LocalNotifications) return false;
+      let st = await P.LocalNotifications.checkPermissions();
+      if (st.display !== 'granted') st = await P.LocalNotifications.requestPermissions();
+      return st.display === 'granted';
+    },
+    /* replace every scheduled reminder with this list */
+    async schedule(list) {
+      if (!native || !P.LocalNotifications) return;
+      const pend = await P.LocalNotifications.getPending();
+      if (pend.notifications.length) await P.LocalNotifications.cancel({ notifications: pend.notifications.map(n => ({ id: n.id })) });
+      if (list.length) await P.LocalNotifications.schedule({ notifications: list });
+    },
+    onNotificationTap(fn) { if (P.LocalNotifications) P.LocalNotifications.addListener('localNotificationActionPerformed', e => fn(e.notification && e.notification.extra)); }
   };
 })();

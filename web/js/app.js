@@ -25,7 +25,7 @@ const XP_RULES = [['Send a film to a friend', XP.send], ['Keep a friend streak f
 
 /* ---------- device preferences: theme + CRT effect ---------- */
 const PKEY = 'cinematch-prefs';
-let prefs = { theme: 'system', crt: true, sound: true };
+let prefs = { theme: 'system', crt: true, sound: true, onlyMine: false, notify: false };
 try { prefs = { ...prefs, ...JSON.parse(localStorage.getItem(PKEY) || '{}') }; } catch (e) {}
 function applyPrefs() {
   const r = document.documentElement;
@@ -187,9 +187,12 @@ function scheduleReply(fid) {
     replying[fid] = 0; if (me() !== u) return;
     const k = today(), e = exGet(u, fid, k); if (e.them.length) return;
     const pool = f.likes.filter(id => M[id] && !e.me.includes(id)), id = pool[hash(fid + k + 'r') % pool.length] || f.likes[0];
-    e.them.push(id); save();
+    e.them.push(id);
+    const mine = e.me[e.me.length - 1], rx = RX[hash(fid + mine) % 3];
+    if (mine) { u.reacts = u.reacts || {}; u.reacts[rk(u.id, fid, k, mine)] = rx; }
+    save();
     const kept = e.me.length > 0; if (kept) gain(XP.keep, 'keep:' + fid + ':' + k);
-    toast(kept ? `${first(f)} sent back ${M[id].t} · streak ${fstreak(u, fid)}` : `${first(f)} sent you ${M[id].t}`);
+    toast(kept ? `${first(f)} reacted ${rx} and sent back ${M[id].t} · streak ${fstreak(u, fid)}` : `${first(f)} sent you ${M[id].t}`);
     N.haptic('LIGHT'); renderFriends(); renderBadge();
   }, 2400 + hash(fid) % 1800);
 }
@@ -204,7 +207,7 @@ function sendTo(fids, id) {
     if (!had && e.them.length) rewards.push(['keep:' + fid + ':' + k, XP.keep]);
     scheduleReply(fid);
   });
-  save(); rewards.forEach(([key, n]) => gain(n, key)); N.haptic('MEDIUM');
+  save(); rewards.forEach(([key, n]) => gain(n, key)); N.haptic('MEDIUM'); reminders();
   const ppl = fids.map(U).filter(Boolean);
   toast(kept.length ? `Streak kept with ${names(kept)} · ${fstreak(u, kept[0].id)} ${fstreak(u, kept[0].id) === 1 ? 'day' : 'days'}` : `Sent ${M[id].t} to ${names(ppl)}`);
   renderFriends(); renderBadge();
@@ -233,7 +236,7 @@ function tracker() {
   };
 }
 document.addEventListener('pointerdown', e => {
-  const el = e.target.closest('.btn,.chip,.cb,.tab,.pill,.iconbtn,.swatch,.lrow,.cand,.gtile,.together,.add,.seen,.row[data-f],.cal .d,.strip button,.rec[data-pick]');
+  const el = e.target.closest('.btn,.chip,.cb,.tab,.pill,.iconbtn,.swatch,.lrow,.wrapbtn,.rx button,.cand,.gtile,.together,.add,.seen,.row[data-f],.cal .d,.strip button,.rec[data-pick]');
   if (!el || el.disabled) return; el.classList.add('press');
   const off = () => { el.classList.remove('press'); removeEventListener('pointerup', off); removeEventListener('pointercancel', off); };
   addEventListener('pointerup', off); addEventListener('pointercancel', off);
@@ -252,6 +255,21 @@ function svgPoster(m) {
 }
 const poster = m => m.poster ? `<img class="poster" src="${esc(m.poster)}" alt="" draggable="false">` : svgPoster(m);
 const fit = m => m.g.filter(g => (me().genres || []).includes(g));
+const RX = ['🔥', '😂', '😴'];
+const rk = (from, to, day, id) => `${from}>${to}|${day}|${id}`;
+/* streaming services available in Slovakia (TMDB provider names / ids); url opens the title search in their app */
+const SERVICES = [
+  { k: 'netflix', n: 'Netflix', re: /netflix/i, ids: [8], url: t => 'https://www.netflix.com/search?q=' + encodeURIComponent(t) },
+  { k: 'disney', n: 'Disney+', re: /disney/i, ids: [337], url: t => 'https://www.disneyplus.com/search?q=' + encodeURIComponent(t) },
+  { k: 'max', n: 'HBO Max', re: /^(hbo )?max$|hbo max/i, ids: [1899, 384], url: t => 'https://play.max.com/search?q=' + encodeURIComponent(t) },
+  { k: 'prime', n: 'Prime Video', re: /prime video/i, ids: [119, 9], url: t => 'https://www.primevideo.com/search/?phrase=' + encodeURIComponent(t) },
+  { k: 'apple', n: 'Apple TV+', re: /apple tv/i, ids: [350], url: t => 'https://tv.apple.com/search?term=' + encodeURIComponent(t) },
+  { k: 'sky', n: 'SkyShowtime', re: /skyshowtime/i, ids: [1773], url: () => 'https://www.skyshowtime.com/' },
+  { k: 'voyo', n: 'Voyo', re: /voyo/i, ids: [], url: () => 'https://voyo.markiza.sk/' },
+  { k: 'oneplay', n: 'Oneplay', re: /oneplay/i, ids: [], url: () => 'https://www.oneplay.sk/' }
+];
+const svcOf = p => SERVICES.find(s => s.re.test(p.name));
+const mySvc = () => (me() && me().services) || [];
 function fitTag(m) {
   if (!(me().genres || []).length) return '';
   const ov = fit(m);
@@ -364,12 +382,12 @@ function hydrate(b, user) {
   const googlePic = meta.avatar_url || meta.picture || '';
   const u = users[uid] = Object.assign(mk(b.me), {
     email: (user && user.email) || '', provider: prov === 'google' ? 'google' : 'email', xp: b.me.xp, hintDone: b.me.hint_done,
-    googlePic, friends: b.friends.slice(), xpKeys: Object.fromEntries(b.xpKeys.map(k => [k, 1])), ex: {}, inboxDone: {}, events: []
+    googlePic, services: b.me.services || [], reacts: {}, friends: b.friends.slice(), xpKeys: Object.fromEntries(b.xpKeys.map(k => [k, 1])), ex: {}, inboxDone: {}, events: []
   });
   b.swipes.forEach(x => { const o = users[x.user_id]; if (!o) return; (x.dir > 0 ? o.likes : o.skips).push(x.movie_id); o.hist[x.day] = (o.hist[x.day] || 0) + 1; });
-  b.watched.forEach(w => { const o = users[w.user_id]; if (!o) return; if (w.seen) o.seen[w.movie_id] = true; if (w.rating) o.ratings[w.movie_id] = w.rating; });
-  b.sends.forEach(x => { const out = x.from_id === uid, fid = out ? x.to_id : x.from_id, e = exGet(u, fid, x.day); (out ? e.me : e.them).push(x.movie_id); if (!out && x.handled) u.inboxDone[fid + ':' + x.day + ':' + x.movie_id] = 1; });
-  u.events = b.events.map(e => ({ id: e.id, title: e.title, date: e.date, host: e.host_id, guests: e.event_guests.map(g => g.user_id), cands: e.cands, votes: Object.fromEntries(e.votes.map(v => [v.user_id, v.movie_id])), winner: e.winner }));
+  b.watched.forEach(w => { const o = users[w.user_id]; if (!o) return; if (w.seen) o.seen[w.movie_id] = (w.updated_at || '').slice(0, 10) || true; if (w.rating) o.ratings[w.movie_id] = w.rating; });
+  b.sends.forEach(x => { const out = x.from_id === uid, fid = out ? x.to_id : x.from_id, e = exGet(u, fid, x.day); (out ? e.me : e.them).push(x.movie_id); if (x.reaction) u.reacts[rk(x.from_id, x.to_id, x.day, x.movie_id)] = x.reaction; if (!out && x.handled) u.inboxDone[fid + ':' + x.day + ':' + x.movie_id] = 1; });
+  u.events = b.events.map(e => ({ id: e.id, title: e.title, date: e.date, time: (e.starts_at || '20:00').slice(0, 5), host: e.host_id, guests: e.event_guests.map(g => g.user_id), cands: e.cands, votes: Object.fromEntries(e.votes.map(v => [v.user_id, v.movie_id])), winner: e.winner }));
   DB = { users, session: uid };
   /* first sign-in with Google: use the Google photo (null = never chosen; '' = user picked initials) */
   if (b.me.avatar_url == null && googlePic) { u.avatar = googlePic; setTimeout(() => bg(() => CL.updateProfile({ avatar_url: googlePic })), 0); }
@@ -401,7 +419,13 @@ async function loadCloud(user) {
       if (p.eventType === 'DELETE') delete ev.votes[row.user_id]; else ev.votes[row.user_id] = row.movie_id;
       renderPlan();
     },
-    friends: () => reloadCloud()
+    friends: () => reloadCloud(),
+    reacted: row => {
+      const u = me(); if (!u) return; u.reacts = u.reacts || {};
+      u.reacts[rk(row.from_id, row.to_id, row.day, row.movie_id)] = row.reaction;
+      const f = U(row.to_id);
+      if (row.reaction && f) { toast(`${first(f)} reacted ${row.reaction} to ${M[row.movie_id] ? M[row.movie_id].t : 'your film'}`); N.haptic('LIGHT'); }
+    }
   });
 }
 let reloading = null, lastReload = 0;
@@ -411,7 +435,7 @@ function reloadCloud() {
   reloading = (async () => {
     const s = await CL.session(); if (!s) return;
     await loadCloud(s.user); lastReload = Date.now();
-    renderPills(); renderFriends(); renderPlan(); renderProfile(); renderBadge();
+    renderPills(); renderFriends(); renderPlan(); renderProfile(); renderBadge(); reminders();
   })().catch(e => toast('Could not refresh: ' + e.message)).finally(() => { reloading = null; });
   return reloading;
 }
@@ -480,7 +504,7 @@ function cardHTML(m) {
   <div class="trailer" hidden></div>${socialTag(m)}<div>${fitTag(m)}</div>
   <div class="ttl" style="margin-top:10px">${esc(m.t)}</div>
   <div class="attrs">${ic(m.k === 'Series' ? 'tv' : 'film')} <b>${esc(m.k)}</b> · ${esc(m.g.join(' / '))} · ${esc(m.y)}${m.len ? ' · ' + esc(m.len) : ''} · ${ic('star-fill')} <b>${esc(m.r)}</b></div>
-  <div class="dsc">${esc(m.d)}</div></div>
+  <div class="where" hidden></div><div class="dsc">${esc(m.d)}</div></div>
   <span class="stamp yes">WANT</span><span class="stamp no">SKIP</span><span class="stamp sn">SEEN IT</span></div>`;
 }
 function depth(el, i, p) { const d = Math.max(0, i - p); el.style.transform = `translate3d(0,0,0) scale(${1 - d * .06})`; el.querySelector('.dim').style.opacity = Math.min(1, d) * .6; }
@@ -497,7 +521,7 @@ function renderDeck() {
     return renderPills();
   }
   ids.slice().reverse().forEach((id, ri) => { const i = ids.length - 1 - ri, el = document.createElement('div'); el.className = 'card'; el.dataset.id = id; el.innerHTML = cardHTML(M[id]); depth(el, i, 0); deck.appendChild(el); });
-  renderPills(); maybeHint();
+  renderPills(); maybeHint(); filterDeck();
 }
 function renderPills() {
   const u = me(); if (!u) return; const L = lvl(u.xp || 0), waiting = inbox(u).length;
@@ -536,7 +560,7 @@ async function topUp(force) {
   try {
     for (let tries = 0; tries < 3; tries++) {
       morePage++;
-      const fresh = (await TMDB.more(morePage, me().genres || [])).filter(m => !M[m.id]);
+      const fresh = (await TMDB.more(morePage, me().genres || [], prefs.onlyMine ? myProviderIds() : [])).filter(m => !M[m.id]);
       if (!fresh.length) continue;
       setCatalog([...CATALOG, ...fresh]);
       const u = me(), seen = new Set([...u.likes, ...u.skips]), add = fresh.filter(m => !seen.has(m.id)).map(m => m.id);
@@ -545,6 +569,22 @@ async function topUp(force) {
     return false;
   } catch (e) { if (force) toast('Could not load more: ' + e.message); return false; }
   finally { moreBusy = false; }
+}
+const myProviderIds = () => SERVICES.filter(s => mySvc().includes(s.k)).flatMap(s => s.ids);
+let provCache = {}, filtering = false;
+async function onMine(id) {
+  if (id in provCache) return provCache[id];
+  const pr = await TMDB.providers(M[id]), mine = mySvc();
+  return provCache[id] = !!(pr && (pr.stream || []).some(p => { const s = svcOf(p); return s && mine.includes(s.k); }));
+}
+/* "Only what I can watch": check the next cards' providers and drop the ones not on your services */
+async function filterDeck() {
+  if (!prefs.onlyMine || !TMDB_LIVE || !mySvc().length || filtering || !me()) return;
+  filtering = true;
+  try {
+    const head = queue.slice(0, 8), ok = await Promise.all(head.map(onMine)), drop = new Set(head.filter((id, i) => !ok[i]));
+    if (drop.size) { const top = queue[0]; queue = queue.filter(id => !drop.has(id)); if (queue.length < 6) await topUp(true); if (queue[0] !== top && !drag && !busy) { filtering = false; renderDeck(); } }
+  } finally { filtering = false; }
 }
 function like(id, dir, viaDeck) {
   const u = me(), m = M[id];
@@ -583,9 +623,26 @@ function commitSeen() {
 }
 function toggleInfo(el) {
   const open = el.classList.toggle('info'), box = el.querySelector('.trailer');
-  if (open) loadTrailer(box, M[el.dataset.id]);
+  if (open) { loadTrailer(box, M[el.dataset.id]); loadWhere(el.querySelector('.where'), M[el.dataset.id]); }
   else if (box) { box.hidden = true; box.innerHTML = ''; delete box.dataset.state; }
 }
+function whereHTML(pr, m) {
+  if (!pr) return '';
+  const mine = mySvc(), st = pr.stream || [];
+  const link = pr.link ? `<a class="tyt" href="${esc(pr.link)}" target="_blank" rel="noopener" data-ext>${ic('youtube')}All options</a>` : '';
+  if (!st.length) return `<span class="small">${pr.rent.length || pr.buy.length ? 'Not on a subscription in Slovakia · rent or buy' : 'Not streaming in Slovakia yet'}</span>${link}`;
+  const hit = st.map(p => svcOf(p)).find(s => s && mine.includes(s.k));
+  return `<span class="wl">${st.slice(0, 6).map(p => { const s = svcOf(p); return `<img src="${esc(p.logo)}" alt="${esc(p.name)}" title="${esc(p.name)}" class="${s && mine.includes(s.k) ? 'mine' : ''}">`; }).join('')}</span>
+    ${hit ? `<a class="btn sm watchon" href="${esc(hit.url(m.t))}" target="_blank" rel="noopener" data-ext>${ic('play')}Watch on ${esc(hit.n)}</a>` : `<span class="small">On ${esc(st.map(p => p.name).slice(0, 2).join(', '))}${st.length > 2 ? ` +${st.length - 2}` : ''}</span>`}`;
+}
+async function loadWhere(slot, m) {
+  if (!slot || !m || !TMDB_LIVE || slot.dataset.state) return;
+  slot.dataset.state = 'loading';
+  const pr = await TMDB.providers(m);
+  slot.innerHTML = whereHTML(pr, m); slot.hidden = !slot.innerHTML;
+}
+/* links to YouTube / streaming apps leave the app: in the Android app hand them to the system */
+document.addEventListener('click', e => { const a = e.target.closest('a[data-ext], a.tyt'); if (a && N.native) { e.preventDefault(); location.href = a.href; } });
 async function loadTrailer(box, m) {
   if (!box || !m || box.dataset.state || !TMDB_LIVE) return;
   box.dataset.state = 'loading'; box.hidden = false; box.innerHTML = '<div class="tload">Finding the trailer…</div>';
@@ -610,7 +667,7 @@ function undo() {
   animateTo(0, 0, 0, 0, .85, .45); renderFriends(); renderProfile();
 }
 deck.addEventListener('pointerdown', e => {
-  if (e.target.closest('.trailer')) return;
+  if (e.target.closest('.trailer,.where')) return;
   const el = e.target.closest('.card'); if (!el || el !== topCard()) return;
   stopHint(); anim && anim.stop(); anim = null; busy = false; el.setPointerCapture(e.pointerId);
   const r = el.getBoundingClientRect(); rotSign = (e.clientY - r.top) < r.height * .6 ? 1 : -1;
@@ -717,7 +774,7 @@ function sendSheet(id) {
   const fr = u.friends.map(U).filter(Boolean).map(f => ({ f, st: fstate(u, f.id) })).sort((a, b) => (b.st.risk - a.st.risk) || (b.st.theirs - a.st.theirs) || b.st.s - a.st.s);
   openSheet(`<div class="shead"><b>Send to friends</b></div>
   <div class="rec" style="padding:8px 0"><span class="mini">${poster(m)}</span><div><div class="t">${esc(m.t)}</div><div class="s">${esc(m.k)} · ${esc(m.g.join(' · '))}</div></div></div>
-  <p class="small" style="margin:4px 4px 10px">Send each other a film every day to grow your streak.</p>
+  <button class="btn alt wide" id="shareOut" style="margin:4px 0 12px">${ic('share')}Share outside the app</button>
   <div class="group">${fr.map(({ f, st }) => `<button class="row" data-sf="${esc(f.id)}">${av(f)}<div class="grow"><div class="t">${esc(f.name)}</div><div class="status ${st.cls}">${esc(st.label)}</div></div>${fsPill(st)}<span class="add" data-box>${ic('plus')}</span></button>`).join('') || '<div class="row muted">Add friends first.</div>'}</div>
   <div class="stick"><button class="btn wide" id="sendGo" disabled>${ic('send')}Pick friends</button></div>`, () => {
     $$('[data-sf]').forEach(b => b.onclick = () => {
@@ -726,6 +783,7 @@ function sendSheet(id) {
       const g = $('#sendGo'); g.disabled = !sel.size; g.innerHTML = `${ic('send')}${sel.size ? `Send to ${names([...sel].map(U))}` : 'Pick friends'}`;
     });
     $('#sendGo').onclick = () => { closeSheet(); sendTo([...sel], id); };
+    $('#shareOut').onclick = () => shareTitle(id);
   });
 }
 function pickFilmSheet(fid) {
@@ -811,8 +869,14 @@ function renderInbox() {
   if (!items.length) { box.innerHTML = ''; return; }
   box.innerHTML = `<h2>${ic('inbox')}<span class="grow">Sent to you</span><span class="small" style="font-weight:500">${items.length} new</span></h2>
   <div class="group inbox">${items.map(({ f, id, k, ago }) => { const m = M[id];
-    return `<div class="rec"><span class="mini">${poster(m)}</span><div><div class="t">${esc(m.t)}</div><div class="s">from ${esc(first(f))} · ${ago ? ago === 1 ? 'yesterday' : ago + ' days ago' : 'today'}</div></div>
+    return `<div class="rec"><span class="mini">${poster(m)}</span><div><div class="t">${esc(m.t)}</div><div class="s">from ${esc(first(f))} · ${ago ? ago === 1 ? 'yesterday' : ago + ' days ago' : 'today'}</div>
+    <div class="rx">${RX.map(x => `<button class="${(u.reacts || {})[rk(f.id, u.id, k, id)] === x ? 'on' : ''}" data-rx="${x}" data-f="${esc(f.id)}" data-k="${k}" data-id="${id}" aria-label="React ${x}">${x}</button>`).join('')}</div></div>
     <div class="acts"><button class="add" data-ib="no" data-f="${esc(f.id)}" data-k="${k}" data-id="${id}" aria-label="Not for me">${ic('x')}</button><button class="add" data-ib="yes" data-f="${esc(f.id)}" data-k="${k}" data-id="${id}" aria-label="Want to watch">${ic('heart')}</button><button class="add on" data-ib="reply" data-f="${esc(f.id)}" data-k="${k}" data-id="${id}" aria-label="Send one back">${ic('reply')}</button></div></div>`; }).join('')}</div>`;
+  box.querySelectorAll('[data-rx]').forEach(b => b.onclick = () => {
+    const { rx, f, k, id } = b.dataset, key = rk(f, u.id, k, id); u.reacts = u.reacts || {};
+    const val = u.reacts[key] === rx ? null : rx; u.reacts[key] = val; save(); bg(() => CL.react(f, id, k, val)); N.haptic('LIGHT');
+    box.querySelectorAll(`[data-rx][data-k="${k}"][data-id="${id}"][data-f="${f}"]`).forEach(x => x.classList.toggle('on', x.dataset.rx === val));
+  });
   box.querySelectorAll('[data-ib]').forEach(b => b.onclick = e => {
     e.stopPropagation(); const { ib, f, k, id } = b.dataset;
     if (ib === 'reply') return pickFilmSheet(f);
@@ -840,6 +904,18 @@ async function addFriend(handle) {
   u.friends.push(id); save(); toast(`${U(id).name} added. Send a film to start a streak`);
   renderResults(); renderFriendList();
 }
+function recentHTML(u, fid) {
+  const f = U(fid), days = (u.ex || {})[fid] || {}, rows = [];
+  Object.keys(days).sort().reverse().forEach(k => {
+    const e = days[k];
+    e.them.forEach(id => rows.push({ k, id, mine: false, rx: (u.reacts || {})[rk(fid, u.id, k, id)] }));
+    e.me.forEach(id => rows.push({ k, id, mine: true, rx: (u.reacts || {})[rk(u.id, fid, k, id)] }));
+  });
+  const list = rows.filter(r => M[r.id]).slice(0, 8);
+  if (!list.length) return '';
+  return `<h2>Recent films</h2><div class="group">${list.map(r => `<div class="rec"><span class="mini">${poster(M[r.id])}</span><div><div class="t">${esc(M[r.id].t)}</div><div class="s">${r.mine ? 'You sent' : esc(first(f)) + ' sent'} · ${fmtShort(r.k)}</div></div>
+    <span class="rxb" title="${r.mine ? esc(first(f)) + ' reacted' : 'You reacted'}">${r.rx || `<span class="small">${r.mine ? 'no reaction yet' : ''}</span>`}</span></div>`).join('')}</div>`;
+}
 function friendSheet(fid) {
   const u = me(), f = U(fid); u.seen = u.seen || {};
   const draw = () => {
@@ -850,6 +926,7 @@ function friendSheet(fid) {
     <div class="group" style="margin-top:16px"><div class="ringbox" style="grid-template-columns:1fr auto;padding-bottom:12px"><div><div class="big">${pl(st.s, 'day', 'days')}</div><div class="status ${st.cls}" style="margin-top:4px">${esc(st.label)}</div></div>${fsPill(st)}</div><div class="week">${week}</div></div>
     <button class="btn wide" id="sendF" style="margin-top:12px">${ic('send')}Send ${esc(first(f))} a film</button>
     <div class="chips" style="margin-top:14px">${(f.genres || []).map(g => `<span class="chip" style="min-height:30px">${esc(g)}</span>`).join('')}</div>
+    ${recentHTML(u, fid)}
     <h2>You both want to see</h2>
     <p class="small" style="margin:-4px 4px 10px">Tick when you've watched it. Ticked by both = watched together.</p>
     <div class="group">${ms.map(id => { const k = fid + ':' + id, w = { me: !!u.seen[id], them: f.mock ? hash(k) % 3 === 0 : !!(f.seen || {})[id] }, m = M[id];
@@ -866,7 +943,8 @@ function friendSheet(fid) {
 }
 
 /* ---------- custom calendar ---------- */
-function calendar(host, value, onPick) {
+function calendar(host, value, onPick, opt = {}) {
+  let tm = opt.time || '20:00';
   const t0 = midnight(), evDates = new Set(me().events.map(e => e.date));
   let sel = value, view = new Date(value + 'T00:00'); view.setDate(1);
   const quick = () => [['Tonight', dkey(t0)], ['Friday', nextDow(5)], ['Saturday', nextDow(6)], ['Sunday', nextDow(0)], ['Next weekend', dkey(addDays(new Date(nextDow(6) + 'T00:00'), 7))]];
@@ -881,8 +959,11 @@ function calendar(host, value, onPick) {
     host.innerHTML = `<div class="cal"><div class="quick">${quick().map(([l, k]) => `<button type="button" class="chip ${k === sel ? 'on' : ''}" data-k="${k}">${l}</button>`).join('')}</div>
     <div class="mh"><button type="button" class="nav" data-m="-1" ${atMin ? 'disabled' : ''} aria-label="Previous month">${ic('back')}</button><b>${view.toLocaleDateString('en-GB', { month: 'long', year: 'numeric' })}</b><button type="button" class="nav" data-m="1" aria-label="Next month">${ic('chevron')}</button></div>
     <div class="wd">${['Mo', 'Tu', 'We', 'Th', 'Fr', 'Sa', 'Su'].map(x => `<span>${x}</span>`).join('')}</div><div class="grid">${cells}</div>
-    <div class="pick">${ic('calendar')}<span class="grow">${fmtDate(sel)}</span><span class="muted">${countdown(sel)}</span></div></div>`;
+    ${opt.onTime ? `<div class="quick" style="margin:12px -2px 0">${['18:00', '19:00', '20:00', '21:00', '22:00'].map(t => `<button type="button" class="chip ${t === tm ? 'on' : ''}" data-t="${t}">${t}</button>`).join('')}<input type="time" class="field tfield" value="${tm}" aria-label="Other time"></div>` : ''}
+    <div class="pick">${ic('calendar')}<span class="grow">${fmtDate(sel)}${opt.onTime ? ' · ' + tm : ''}</span><span class="muted">${countdown(sel)}</span></div></div>`;
     host.querySelectorAll('[data-k]').forEach(b => b.onclick = () => { sel = b.dataset.k; const d = new Date(sel + 'T00:00'); view = new Date(d.getFullYear(), d.getMonth(), 1); onPick(sel); N.haptic('LIGHT'); draw(); });
+    host.querySelectorAll('[data-t]').forEach(b => b.onclick = () => { tm = b.dataset.t; opt.onTime(tm); draw(); });
+    const tf = host.querySelector('.tfield'); if (tf) tf.onchange = () => { if (tf.value) { tm = tf.value; opt.onTime(tm); draw(); } };
     host.querySelectorAll('[data-m]').forEach(b => b.onclick = () => { view = new Date(view.getFullYear(), view.getMonth() + +b.dataset.m, 1); draw(); });
   };
   draw();
@@ -907,7 +988,7 @@ function recommend(people, exclude) {
   }).sort((a, b) => b.score - a.score).slice(0, 5);
 }
 function openTogether(pre = [], date) {
-  wt = { step: pre.length ? 2 : 1, friends: new Set(pre), titles: new Set(), q: '', title: 'Movie night', date: date || nextSat() };
+  wt = { step: pre.length ? 2 : 1, friends: new Set(pre), titles: new Set(), q: '', title: 'Movie night', date: date || nextSat(), time: '20:00' };
   openSheet('', drawWT);
 }
 function titleRow(m, why) {
@@ -961,18 +1042,18 @@ function drawWT() {
     <p class="small" style="margin:10px 4px">Everyone votes until the day. A tie is settled by a coin flip.</p>
     <button class="btn wide" id="wtGo">${ic('calendar')}Create movie night</button>`;
     $('#wtT').oninput = e => wt.title = e.target.value;
-    calendar($('#wtCal'), wt.date, k => wt.date = k);
+    calendar($('#wtCal'), wt.date, k => wt.date = k, { time: wt.time, onTime: t => wt.time = t });
     $('#wtGo').onclick = () => {
       const cands = [...wt.titles], guests = [...wt.friends], votes = {};
       if (CLOUD) {
         const btn = $('#wtGo'); btn.disabled = true;
         CL.createEvent(wt.title.trim() || 'Movie night', wt.date || nextSat(), cands, guests)
-          .then(async id => { await reloadCloud(); closeSheet(); go('plan'); gain(XP.plan, 'plan:' + id); toast('Movie night created. Friends can vote now'); })
+          .then(async id => { await CL.updateEvent(id, { starts_at: wt.time }).catch(() => {}); await reloadCloud(); closeSheet(); go('plan'); gain(XP.plan, 'plan:' + id); toast('Movie night created. Friends can vote now'); })
           .catch(e => { btn.disabled = false; toast(e.message); });
         return;
       }
       guests.forEach(g => { const p = U(g); votes[g] = cands.map(id => ({ id, s: (p.likes.includes(id) ? 3 : 0) + M[id].g.filter(x => (p.genres || []).includes(x)).length + (hash(g + id) % 10) / 10 })).sort((a, b) => b.s - a.s)[0].id; });
-      u.events.push({ id: 'e' + Date.now(), title: wt.title.trim() || 'Movie night', date: wt.date || nextSat(), host: u.id, guests, cands, votes, winner: null });
+      u.events.push({ id: 'e' + Date.now(), title: wt.title.trim() || 'Movie night', date: wt.date || nextSat(), time: wt.time, host: u.id, guests, cands, votes, winner: null });
       save(); closeSheet(); renderPlan(); go('plan'); gain(XP.plan, 'plan:' + u.events[u.events.length - 1].id); toast('Movie night created, friends are voting');
     };
   }
@@ -991,10 +1072,10 @@ function renderPlan() {
   <div class="strip" id="strip">${strip}</div>
   ${u.events.slice().sort((a, b) => a.date < b.date ? -1 : 1).map(ev => {
     if (isSolo(ev)) { const m = M[ev.cands[0]];
-      return `<article class="ev" id="ev-${ev.id}"><div class="sc"><span class="mini lg">${m ? poster(m) : ''}</span><div class="grow"><div class="small" style="text-transform:uppercase;letter-spacing:.06em">Just you</div><div class="et">${esc(m ? m.t : ev.title)}</div><div class="when">${fmtDate(ev.date)}</div></div><span class="cd">${countdown(ev.date)}</span></div>
+      return `<article class="ev" id="ev-${ev.id}"><div class="sc"><span class="mini lg">${m ? poster(m) : ''}</span><div class="grow"><div class="small" style="text-transform:uppercase;letter-spacing:.06em">Just you</div><div class="et">${esc(m ? m.t : ev.title)}</div><div class="when">${fmtDate(ev.date)} · ${ev.time || '20:00'}</div></div><span class="cd">${countdown(ev.date)}</span></div>
       <div style="display:flex;gap:8px;margin-top:12px"><button class="btn wide" data-solo-seen="${ev.id}">${ic('eye')}Watched it</button><button class="btn alt" data-solo-move="${esc(ev.cands[0])}">Move</button><button class="btn alt" data-del="${ev.id}" aria-label="Remove">${ic('x')}</button></div></article>`; }
     const c = tally(ev), total = Object.values(c).reduce((a, b) => a + b, 0) || 1, people = [ev.host, ...ev.guests].map(U).filter(Boolean);
-    return `<article class="ev" id="ev-${ev.id}" data-ev="${ev.id}"><div class="head"><div><div class="et">${esc(ev.title)}</div><div class="when">${fmtDate(ev.date)} · hosted by ${esc(first(U(ev.host)))}</div></div><span class="cd">${countdown(ev.date)}</span></div>
+    return `<article class="ev" id="ev-${ev.id}" data-ev="${ev.id}"><div class="head"><div><div class="et">${esc(ev.title)}</div><div class="when">${fmtDate(ev.date)} · ${ev.time || '20:00'} · hosted by ${esc(first(U(ev.host)))}</div></div><span class="cd">${countdown(ev.date)}</span></div>
     <div class="avs" style="margin-top:10px">${people.map(p => av(p, 'sm')).join('')}</div>
     ${ev.cands.filter(id => M[id]).map(id => { const m = M[id], n = c[id], voters = Object.entries(ev.votes).filter(([, v]) => v === id).map(([k]) => U(k)).filter(Boolean);
       return `<button class="cand ${ev.votes[u.id] === id ? 'mine' : ''}" data-vote="${id}"><span class="mini">${poster(m)}</span><div><div style="font-weight:600">${esc(m.t)}</div><div class="avs" style="margin-top:4px;min-height:26px">${voters.map(p => av(p, 'sm')).join('')}</div><div class="bar"><i style="width:${n / total * 100}%"></i></div></div><span class="votes">${n}</span></button>`; }).join('')}
@@ -1058,13 +1139,14 @@ function renderProfile() {
   $('#v-profile').innerHTML = `<div class="top" style="align-items:center"><h1>Profile</h1><button class="iconbtn" id="gear" aria-label="Settings">${ic('gear')}</button></div>
   <div class="phead">${av(u, 'lg')}<div><div class="pn">${esc(u.name)}</div><div class="small">${esc(u.handle || u.id)}${u.provider === 'google' ? ' · Google' : ''}</div></div></div>
   <button class="group" id="pLvl" style="width:100%;text-align:left;display:block">${levelBlock(u)}</button>
+  <button class="wrapbtn" id="pWrap"><span class="grow"><span class="wt">Your ${new Date().getFullYear()} Wrapped</span><span class="s">${new Date().getMonth() === 11 ? 'Your year in films is ready' : 'Your year so far'}</span></span>${ic('sparkle')}</button>
   <div class="stats" style="margin-top:10px"><div class="stat"><b>${L.want.length}</b><span class="small">want to see</span></div><div class="stat"><b>${L.seen.length}</b><span class="small">watched</span></div><div class="stat"><b>${avg}</b><span class="small">avg rating</span></div></div>
   <h2>Your genres <button class="btn sm alt" id="edG">${ic('edit')}Edit</button></h2>
   <div class="chips">${(u.genres || []).map(g => `<span class="chip on">${esc(g)}</span>`).join('')}</div>
   <h2>Your library</h2>
   <div class="seg lib3">${[['want', 'Want to watch', L.want.length], ['rate', 'To rate', L.rate.length], ['seen', 'Watched', L.seen.length]].map(([k, t, n]) => `<button data-lf="${k}" class="${libF === k ? 'on' : ''}"><span class="cnt">${n}</span>${t}</button>`).join('')}</div>
   <div class="group lib" id="libList" style="margin-top:12px"></div><div id="libMore"></div>`;
-  $('#gear').onclick = settingsSheet; $('#pLvl').onclick = progressSheet; $('#edG').onclick = () => showOnboard(true);
+  $('#gear').onclick = settingsSheet; $('#pLvl').onclick = progressSheet; $('#pWrap').onclick = openWrapped; $('#edG').onclick = () => showOnboard(true);
   $$('[data-lf]').forEach(b => b.onclick = () => { libF = b.dataset.lf; libShown = PAGE; renderProfile(); });
   renderLib();
 }
@@ -1103,46 +1185,47 @@ function movieSheet(id) {
       <div class="chips" style="margin-top:8px">${m.g.map(g => `<span class="chip ${ov.includes(g) ? 'on' : ''}" style="min-height:28px">${esc(g)}</span>`).join('')}</div></div></div>
      <div class="trailer sheet-tr" hidden></div>
      <p class="about">${esc(m.d || 'No description yet.')}</p>
+     <div class="where sheet-wh" hidden></div>
      ${s ? `<div class="group"><div class="row"><span class="grow t">Your rating</span>${stars(id, r, true)}</div></div>`
          : plan ? `<div class="winner" style="margin:0">${ic('calendar')}Planned for ${fmtDate(plan.date)}</div>` : ''}
      <div class="mact">
       ${s ? '' : `<button class="btn wide" id="msCal">${ic('calendar')}${plan ? 'Change the date' : 'Add to calendar'}</button>`}
       <button class="btn ${s ? '' : 'alt'} wide" id="msSeen">${ic(s ? 'check' : 'eye')}${s ? 'Watched · tap to undo' : 'Mark as watched'}</button>
-      <button class="btn alt wide" id="msSend">${ic('send')}Send to a friend</button>
+      <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px"><button class="btn alt" id="msSend">${ic('send')}Send to friend</button><button class="btn alt" id="msShare">${ic('share')}Share</button></div>
       ${plan ? `<button class="btn alt wide" id="msUnplan">Remove from calendar</button>` : ''}
      </div>`;
     if ($('#msCal')) $('#msCal').onclick = () => planSheet(id, true);
     $('#msSeen').onclick = () => { setSeen(id, !u.seen[id]); if (u.seen[id] && plan) removeEvent(plan.id); renderProfile(); draw(); };
-    $('#msSend').onclick = () => sendSheet(id);
+    $('#msSend').onclick = () => sendSheet(id); $('#msShare').onclick = () => shareTitle(id);
     if ($('#msUnplan')) $('#msUnplan').onclick = () => { removeEvent(plan.id); renderProfile(); draw(); toast('Removed from your calendar'); };
     $$('#sheetBody [data-r]').forEach(b => b.onclick = () => { rate(id, +b.dataset.n); draw(); });
-    loadTrailer($('#sheetBody .trailer'), m);
+    loadTrailer($('#sheetBody .trailer'), m); loadWhere($('#sheetBody .where'), m);
   };
   openSheet('', draw);
 }
 function planSheet(id, fromDetails) {
-  const u = me(), m = M[id], ex = soloPlan(u, id); let date = ex ? ex.date : nextSat();
+  const u = me(), m = M[id], ex = soloPlan(u, id); let date = ex ? ex.date : nextSat(), time = (ex && ex.time) || '20:00';
   openSheet(`<div class="shead">${fromDetails ? `<button class="back" id="psBack" aria-label="Back">${ic('back')}</button>` : ''}<b>${ex ? 'Move plan' : 'Add to calendar'}</b></div>
    <div class="rec" style="padding:8px 0 12px"><span class="mini">${poster(m)}</span><div><div class="t">${esc(m.t)}</div><div class="s">${esc(m.k)} · ${esc(m.g.join(' · '))}${m.len ? ' · ' + esc(m.len) : ''}</div></div></div>
    <div id="psCal"></div>
    <button class="btn wide" id="psGo" style="margin-top:14px">${ic('calendar')}${ex ? 'Move to this day' : 'Add to my calendar'}</button>
    ${ex ? `<button class="btn alt wide" id="psDel" style="margin-top:10px">Remove from calendar</button>` : ''}`, () => {
-    calendar($('#psCal'), date, k => { date = k; });
-    $('#psGo').onclick = () => savePlan(id, date, ex);
+    calendar($('#psCal'), date, k => { date = k; }, { time, onTime: t => { time = t; } });
+    $('#psGo').onclick = () => savePlan(id, date, ex, time);
     if ($('#psBack')) $('#psBack').onclick = () => movieSheet(id);
     if (ex) $('#psDel').onclick = () => { removeEvent(ex.id); closeSheet(); renderProfile(); toast('Removed from your calendar'); };
   });
 }
-async function savePlan(id, date, ex) {
+async function savePlan(id, date, ex, time = '20:00') {
   const u = me(), m = M[id], btn = $('#psGo'); if (btn) btn.disabled = true;
   try {
-    if (ex) { ex.date = date; save(); bg(() => CL.updateEvent(ex.id, { date })); }
-    else if (CLOUD) { const eid = await CL.createEvent(m.t.slice(0, 80), date, [id], []); await CL.setWinner(eid, id); await reloadCloud(); }
-    else { u.events.push({ id: 'p' + Date.now(), title: m.t.slice(0, 80), date, host: u.id, guests: [], cands: [id], votes: {}, winner: id }); save(); }
+    if (ex) { ex.date = date; ex.time = time; save(); bg(() => CL.updateEvent(ex.id, { date, starts_at: time })); }
+    else if (CLOUD) { const eid = await CL.createEvent(m.t.slice(0, 80), date, [id], []); await CL.setWinner(eid, id); await CL.updateEvent(eid, { starts_at: time }).catch(() => {}); await reloadCloud(); }
+    else { u.events.push({ id: 'p' + Date.now(), title: m.t.slice(0, 80), date, time, host: u.id, guests: [], cands: [id], votes: {}, winner: id }); save(); }
   } catch (e) { if (btn) btn.disabled = false; return toast(e.message); }
-  renderProfile(); renderPlan(); N.haptic('LIGHT'); toast(`${m.t} · ${fmtDate(date)}`); movieSheet(id);
+  renderProfile(); renderPlan(); reminders(); N.haptic('LIGHT'); toast(`${m.t} · ${fmtDate(date)} ${time}`); movieSheet(id);
 }
-function removeEvent(eid) { const u = me(); u.events = u.events.filter(e => e.id !== eid); save(); bg(() => CL.deleteEvent(eid)); renderPlan(); }
+function removeEvent(eid) { const u = me(); u.events = u.events.filter(e => e.id !== eid); save(); bg(() => CL.deleteEvent(eid)); renderPlan(); reminders(); }
 
 /* ---------- settings (gear on Profile) ---------- */
 const COLORS = ['#9D0208', '#DC2F02', '#6A040F', '#370617', '#8E2A1A', '#2A2F4A'];
@@ -1170,10 +1253,15 @@ function settingsSheet() {
     <div class="chips">${COLORS.map(c => `<button class="swatch ${u.color === c ? 'on' : ''}" data-col="${c}" style="background:${c}" aria-label="Colour ${c}"></button>`).join('')}</div>
     <label class="l" for="nmF">Name</label>
     <div style="display:flex;gap:8px"><input class="field" id="nmF" value="${esc(u.name)}" maxlength="60" autocomplete="name"><button class="btn" id="nmS">Save</button></div>
+    <h2>My streaming services</h2>
+    <p class="small" style="margin:-4px 4px 10px">Titles on these get a “Watch on …” button that opens the service's app.</p>
+    <div class="chips">${SERVICES.map(x => `<button class="chip ${mySvc().includes(x.k) ? 'on' : ''}" data-svc="${x.k}">${esc(x.n)}</button>`).join('')}</div>
+    <div class="group" style="margin-top:10px"><button class="row" id="onlyT" ${mySvc().length ? '' : 'disabled'}>${ic('film', 'muted')}<span class="grow"><span class="t" style="display:block">Only what I can watch</span><span class="s">${mySvc().length ? 'Discover shows titles on your services' : 'Pick your services first'}</span></span>${sw(prefs.onlyMine && mySvc().length)}</button></div>
     <h2>Appearance</h2>
     <div class="seg" style="grid-template-columns:repeat(3,1fr)">${[['system', 'monitor', 'Auto'], ['light', 'sun', 'Light'], ['dark', 'moon', 'Dark']].map(([k, i, t]) => `<button data-th="${k}" class="${prefs.theme === k ? 'on' : ''}">${ic(i)}${t}</button>`).join('')}</div>
     <div class="group" style="margin-top:10px">
      <button class="row" id="crtT">${ic('crt', 'muted')}<span class="grow"><span class="t" style="display:block">CRT effect</span><span class="s">Scanlines, glow and the refresh bar</span></span>${sw(prefs.crt)}</button>
+     <button class="row" id="ntfT">${ic('bell', 'muted')}<span class="grow"><span class="t" style="display:block">Reminders</span><span class="s">${N.canNotify() ? '1 hour before your plans, and when a flame is about to go out' : 'Available in the Android app'}</span></span>${sw(prefs.notify && N.canNotify())}</button>
      <button class="row" id="sndT">${ic('sound', 'muted')}<span class="grow"><span class="t" style="display:block">Sound effects</span><span class="s">A chime when you earn XP</span></span>${sw(prefs.sound !== false)}</button>
     </div>
     <h2>Account</h2>
@@ -1194,6 +1282,18 @@ function settingsSheet() {
     $('#nmS').onclick = () => { const n = $('#nmF').value.trim(); if (!n) return; u.name = n.slice(0, 60); save(); bg(() => CL.updateProfile({ name: u.name })); renderProfile(); draw(); toast('Name saved'); };
     $$('[data-th]').forEach(b => b.onclick = () => { prefs.theme = b.dataset.th; applyPrefs(); draw(); });
     $('#crtT').onclick = () => { prefs.crt = !prefs.crt; applyPrefs(); draw(); };
+    $$('[data-svc]').forEach(b => b.onclick = () => {
+      const k = b.dataset.svc; u.services = mySvc().includes(k) ? mySvc().filter(x => x !== k) : [...mySvc(), k];
+      if (!u.services.length) prefs.onlyMine = false; provCache = {}; save(); applyPrefs();
+      bg(() => CL.updateProfile({ services: u.services })); draw(); renderDeck();
+    });
+    $('#onlyT').onclick = () => { if (!mySvc().length) return; prefs.onlyMine = !prefs.onlyMine; applyPrefs(); draw(); if (prefs.onlyMine) { if (!TMDB_LIVE) toast('Needs the live TMDB catalog'); buildQueue(); renderDeck(); } else { buildQueue(); renderDeck(); } };
+    $('#ntfT').onclick = async () => {
+      if (!N.canNotify()) return toast('Reminders work in the Android app');
+      if (prefs.notify) { prefs.notify = false; applyPrefs(); N.schedule([]).catch(() => {}); return draw(); }
+      const ok = await N.notifyPermission().catch(() => false);
+      prefs.notify = !!ok; applyPrefs(); draw(); toast(ok ? 'Reminders on' : 'Notifications are blocked in Android settings'); reminders();
+    };
     $('#sndT').onclick = () => { prefs.sound = prefs.sound === false; applyPrefs(); SFX.unlock(); setTimeout(() => SFX.xp(), 60); draw(); };
     $('#pId').onclick = () => copy(u.handle || u.id); $('#pOut').onclick = logout;
   };
@@ -1202,10 +1302,127 @@ function settingsSheet() {
 
 function setSeen(id, v) {
   const u = me(); u.seen = u.seen || {}; u.ratings = u.ratings || {};
-  if (v) u.seen[id] = true; else { delete u.seen[id]; delete u.ratings[id]; }
+  if (v) u.seen[id] = today(); else { delete u.seen[id]; delete u.ratings[id]; }
   save(); bg(() => CL.setWatched(id, v, u.ratings[id])); if (v) gain(XP.watch, 'seen:' + id);
 }
-function renderAll() { renderDeck(); renderFriends(); renderPlan(); renderProfile(); renderBadge(); }
+/* ---------- local reminders (Android app) ---------- */
+let remT = 0;
+function reminders() {
+  clearTimeout(remT);
+  remT = setTimeout(async () => {
+    if (!prefs.notify || !N.canNotify() || !me()) return;
+    const u = me(), now = Date.now(), list = [];
+    u.events.forEach(ev => {
+      const t = ev.time || '20:00', at = new Date(`${ev.date}T${t}:00`).getTime() - 3600e3, m = isSolo(ev) ? M[ev.cands[0]] : null;
+      if (at > now) list.push({ id: hash(ev.id) % 2000000000, title: m ? 'Movie time in 1 hour' : 'Movie night in 1 hour', body: `${m ? m.t : ev.title} · ${t}`, schedule: { at: new Date(at), allowWhileIdle: true }, extra: { view: 'plan' }, smallIcon: 'ic_stat_cinematch', iconColor: '#DC2F02' });
+    });
+    const risk = u.friends.map(U).filter(Boolean).filter(f => fstate(u, f.id).risk), at = new Date(); at.setHours(20, 0, 0, 0);
+    if (risk.length && at.getTime() > now) list.push({ id: 1001, title: 'Your flame goes out at midnight', body: risk.length === 1 ? `Send ${first(risk[0])} a film to keep your ${fstreak(u, risk[0].id)}-day streak` : `${risk.length} friend streaks end tonight. Send them a film`, schedule: { at, allowWhileIdle: true }, extra: { view: 'friends' }, smallIcon: 'ic_stat_cinematch', iconColor: '#DC2F02' });
+    try { await N.schedule(list.slice(0, 60)); } catch (e) { console.warn(e); }
+  }, 800);
+}
+N.onNotificationTap && N.onNotificationTap(extra => { if (extra && extra.view && me()) go(extra.view); });
+
+/* ---------- share a title outside the app (story image + text) ---------- */
+function roundRect(x, X, Y, W, H, r) { x.beginPath(); x.moveTo(X + r, Y); x.arcTo(X + W, Y, X + W, Y + H, r); x.arcTo(X + W, Y + H, X, Y + H, r); x.arcTo(X, Y + H, X, Y, r); x.arcTo(X, Y, X + W, Y, r); x.closePath(); }
+function wrapLines(x, text, maxW, maxLines) {
+  const words = text.split(' '), lines = []; let line = '';
+  for (const w of words) { const t = line ? line + ' ' + w : w; if (x.measureText(t).width > maxW && line) { lines.push(line); line = w; } else line = t; }
+  if (line) lines.push(line);
+  return lines.length > maxLines ? [...lines.slice(0, maxLines - 1), lines.slice(maxLines - 1).join(' ').slice(0, 18) + '…'] : lines;
+}
+const loadImg = src => new Promise((res, rej) => { const i = new Image(); i.crossOrigin = 'anonymous'; i.onload = () => res(i); i.onerror = rej; i.src = src; });
+const posterSrc = m => m.poster || 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svgPoster(m).replace('<svg class="poster"', '<svg xmlns="http://www.w3.org/2000/svg" width="600" height="840"'));
+function storyBase(x, W, H) {
+  const g = x.createRadialGradient(W / 2, H * .38, 40, W / 2, H * .38, H * .85); g.addColorStop(0, '#370617'); g.addColorStop(1, '#03071E'); x.fillStyle = g; x.fillRect(0, 0, W, H);
+}
+function storyFinish(x, W, H) {
+  x.shadowBlur = 0; x.textAlign = 'center'; x.font = '64px VT323'; x.fillStyle = '#FFE8DF'; x.fillText('CINEMATCH', W / 2, H - 120);
+  x.font = '500 30px "Plex Mono", monospace'; x.fillStyle = '#E9C2B9'; x.fillText('swipe · send · watch together', W / 2, H - 72);
+  x.fillStyle = 'rgba(0,0,0,.2)'; for (let y = 0; y < H; y += 6) x.fillRect(0, y, W, 2);
+}
+async function storyImage(m) {
+  await Promise.all([document.fonts.load('120px VT323'), document.fonts.load('500 30px "Plex Mono"')]).catch(() => {});
+  const W = 1080, H = 1920, c = document.createElement('canvas'); c.width = W; c.height = H; const x = c.getContext('2d');
+  storyBase(x, W, H);
+  try { const img = await loadImg(posterSrc(m)), pw = 620, ph = 930, px = (W - pw) / 2, py = 230;
+    x.save(); x.shadowColor = 'rgba(220,47,2,.65)'; x.shadowBlur = 90; roundRect(x, px, py, pw, ph, 34); x.fillStyle = '#03071E'; x.fill(); x.restore();
+    x.save(); roundRect(x, px, py, pw, ph, 34); x.clip(); x.drawImage(img, px, py, pw, ph); x.restore(); } catch (e) {}
+  x.textAlign = 'center'; x.fillStyle = '#FFE8DF'; x.font = '118px VT323'; x.shadowColor = 'rgba(220,47,2,.9)'; x.shadowBlur = 28;
+  wrapLines(x, m.t.toUpperCase(), 940, 2).forEach((l, i) => x.fillText(l, W / 2, 1300 + i * 104));
+  x.shadowBlur = 0; x.font = '500 36px "Plex Mono", monospace'; x.fillStyle = '#E9C2B9'; x.fillText(`${m.k} · ${m.y} · ${m.g.slice(0, 2).join(' / ')}`, W / 2, 1530);
+  x.font = '86px VT323'; x.fillStyle = '#DC2F02'; x.shadowColor = 'rgba(220,47,2,.8)'; x.shadowBlur = 20; x.fillText('WATCH IT WITH ME?', W / 2, 1660);
+  storyFinish(x, W, H);
+  return c.toDataURL('image/png');
+}
+async function shareImage(dataUrlP, title, text, name) {
+  const url = CFG.WEB_URL || '';
+  let img = null; try { img = await dataUrlP; } catch (e) {}
+  try { await N.shareFile({ title, text, url, dataUrl: img, name }); }
+  catch (e) { if (!/cancel|abort|share canceled/i.test((e && (e.message || e.name)) || '')) copy(`${text} ${url}`.trim()); }
+}
+function shareTitle(id) { const m = M[id]; shareImage(storyImage(m), m.t, `${m.t} (${m.y}): want to watch it with me? Found it on CineMatch.`, `cinematch-${id}.png`); }
+
+/* ---------- Wrapped: your year on CineMatch ---------- */
+function runtime(m) {
+  const s = m.len || '', h = /(\d+)h/.exec(s), mm = /(\d+)m\b/.exec(s), se = /(\d+) season/.exec(s);
+  if (se) return +se[1] * 480; if (h || mm) return (h ? +h[1] * 60 : 0) + (mm ? +mm[1] : 0); return m.k === 'Series' ? 480 : 110;
+}
+function wrappedData(u) {
+  const yr = String(new Date().getFullYear()), inYr = v => v === true || String(v).startsWith(yr);
+  const seen = Object.entries(u.seen || {}).filter(([id, v]) => M[id] && inYr(v)).map(([id]) => M[id]);
+  const gc = {}; [...seen, ...u.likes.map(i => M[i]).filter(Boolean)].forEach(m => m.g.forEach(g => { gc[g] = (gc[g] || 0) + 1; }));
+  const topG = Object.entries(gc).sort((a, b) => b[1] - a[1]);
+  const best = Object.entries(u.ratings || {}).filter(([id, r]) => r && M[id]).sort((a, b) => b[1] - a[1])[0];
+  const fr = u.friends.map(U).filter(Boolean).map(f => {
+    let n = 0; Object.entries((u.ex || {})[f.id] || {}).forEach(([k, e]) => { if (k.startsWith(yr)) n += e.me.length + e.them.length; });
+    const together = seen.filter(m => (f.seen || {})[m.id] || (f.mock && hash(f.id + ':' + m.id) % 3 === 0)).length;
+    return { f, n, together, flame: fstreak(u, f.id) };
+  }).sort((a, b) => (b.n + b.together * 2) - (a.n + a.together * 2));
+  const sent = Object.values(u.ex || {}).reduce((a, d) => a + Object.entries(d).filter(([k]) => k.startsWith(yr)).reduce((b, [, e]) => b + e.me.length, 0), 0);
+  return { yr, seen, hours: Math.round(seen.reduce((a, m) => a + runtime(m), 0) / 60), topG, best: best && { m: M[best[0]], r: best[1] }, friend: fr[0] && (fr[0].n || fr[0].together) ? fr[0] : null, swipes: u.likes.length + u.skips.length, likes: u.likes.length, sent, flame: Math.max(0, ...fr.map(x => x.flame)), level: lvl(u.xp || 0) };
+}
+async function wrappedImage(d) {
+  await Promise.all([document.fonts.load('120px VT323'), document.fonts.load('500 30px "Plex Mono"')]).catch(() => {});
+  const W = 1080, H = 1920, c = document.createElement('canvas'); c.width = W; c.height = H; const x = c.getContext('2d');
+  storyBase(x, W, H); x.textAlign = 'center';
+  x.font = '96px VT323'; x.fillStyle = '#DC2F02'; x.shadowColor = 'rgba(220,47,2,.9)'; x.shadowBlur = 24; x.fillText(`MY ${d.yr} WRAPPED`, W / 2, 230);
+  const rows = [['HOURS WATCHED', String(d.hours)], ['TOP GENRE', d.topG[0] ? d.topG[0][0].toUpperCase() : '–'], ['TITLES SEEN', String(d.seen.length)], ['FILMS SENT', String(d.sent)], ['LONGEST FLAME', d.flame + ' DAYS'], ['LEVEL', `${d.level.l} · ${d.level.title.toUpperCase()}`]];
+  rows.forEach(([k, v], i) => { const y = 420 + i * 200; x.shadowBlur = 0; x.font = '500 34px "Plex Mono", monospace'; x.fillStyle = '#E9C2B9'; x.fillText(k, W / 2, y); x.font = '120px VT323'; x.fillStyle = '#FFE8DF'; x.shadowColor = 'rgba(220,47,2,.8)'; x.shadowBlur = 22; x.fillText(v, W / 2, y + 100); });
+  if (d.best) { x.shadowBlur = 0; x.font = '500 34px "Plex Mono", monospace'; x.fillStyle = '#E9C2B9'; x.fillText(`FAVOURITE: ${d.best.m.t.toUpperCase().slice(0, 34)} · ${d.best.r}/5`, W / 2, 1640); }
+  storyFinish(x, W, H);
+  return c.toDataURL('image/png');
+}
+let wrT = 0;
+function openWrapped() {
+  const u = me(), d = wrappedData(u);
+  const bestM = d.best && d.best.m, f = d.friend && d.friend.f;
+  const slides = [
+    `<div class="wk">CineMatch</div><div class="wbig">${d.yr}<br>Wrapped</div><p>Your year in films, series and friends.</p><p class="small">Tap to continue</p>`,
+    `<div class="wk">You watched</div><div class="wbig">${d.hours}<small>hours</small></div><p>${d.seen.length ? `${pl(d.seen.length, 'title', 'titles')} marked as watched this year.` : 'Double-tap posters you have seen to fill this next year.'}</p>`,
+    `<div class="wk">Your top genre</div>${d.topG[0] ? `<div class="wicon">${ic('g-' + d.topG[0][0].toLowerCase())}</div><div class="wbig">${esc(d.topG[0][0])}</div><p>${d.topG.slice(1, 3).map(g => esc(g[0])).join(' and ')}${d.topG.length > 1 ? ' came next.' : ''}</p>` : '<div class="wbig">Still exploring</div>'}`,
+    bestM ? `<div class="wk">Your favourite</div><div class="wposter">${poster(bestM)}</div><div class="wmid">${esc(bestM.t)}</div><p>You gave it ${d.best.r}/5.</p>` : `<div class="wk">Your favourite</div><div class="wbig">Not rated yet</div><p>Rate what you watch to see your favourite here.</p>`,
+    f ? `<div class="wk">Your movie buddy</div><div class="wav">${av(f, 'lg')}</div><div class="wmid">${esc(f.name)}</div><p>${d.friend.n ? `${pl(d.friend.n, 'film', 'films')} sent back and forth` : ''}${d.friend.n && d.friend.together ? ' · ' : ''}${d.friend.together ? `${d.friend.together} watched by both of you` : ''}.</p>` : `<div class="wk">Your movie buddy</div><div class="wbig">Coming soon</div><p>Send films to friends to find your buddy.</p>`,
+    `<div class="wk">In numbers</div><div class="wgrid"><div><b>${d.swipes}</b>swipes</div><div><b>${d.likes}</b>want to see</div><div><b>${d.sent}</b>films sent</div><div><b>${d.flame}</b>longest flame</div></div><p>Level ${d.level.l} · ${esc(d.level.title)}</p>`,
+    `<div class="wk">That's a wrap</div><div class="wbig">${d.yr}</div><p>Share your year and challenge your friends.</p><button class="btn" id="wShare">${ic('share')}Share my Wrapped</button>`
+  ];
+  let i = 0, ov = $('#wrapped');
+  if (!ov) { ov = document.createElement('div'); ov.id = 'wrapped'; document.body.appendChild(ov); }
+  const show = () => {
+    clearTimeout(wrT);
+    ov.innerHTML = `<div class="wbars">${slides.map((_, j) => `<i class="${j < i ? 'done' : j === i ? 'now' : ''}"></i>`).join('')}</div>
+      <button class="wclose" aria-label="Close">${ic('x')}</button><div class="wslide">${slides[i]}</div>`;
+    ov.classList.add('on');
+    ov.querySelector('.wclose').onclick = e => { e.stopPropagation(); close(); };
+    const sh = ov.querySelector('#wShare'); if (sh) sh.onclick = e => { e.stopPropagation(); shareImage(wrappedImage(d), `My ${d.yr} on CineMatch`, `My ${d.yr} on CineMatch: ${d.hours} hours, top genre ${d.topG[0] ? d.topG[0][0] : '–'}.`, `cinematch-wrapped-${d.yr}.png`); };
+    if (i < slides.length - 1 && !RM.matches) wrT = setTimeout(() => { i++; show(); }, 5200);
+  };
+  const close = () => { clearTimeout(wrT); ov.classList.remove('on'); ov.innerHTML = ''; };
+  ov.onclick = e => { if (e.target.closest('button')) return; const back = e.clientX < innerWidth * .3; i = Math.max(0, Math.min(slides.length - 1, i + (back ? -1 : 1))); show(); };
+  i = 0; show(); N.haptic('LIGHT');
+}
+
+function renderAll() { renderDeck(); renderFriends(); renderPlan(); renderProfile(); renderBadge(); reminders(); }
 
 /* ---------- native (Capacitor) integration ---------- */
 N.onBack(() => {

@@ -9,8 +9,9 @@ Do these steps once, in this order.
    It should finish with “Success. No rows returned”.
 
 If you see `relation "profiles" already exists`, the script had already run. Then run only
-[`0002_grants.sql`](supabase/migrations/0002_grants.sql) and [`0003_avatars.sql`](supabase/migrations/0003_avatars.sql)
-(both safe to repeat). 0003 adds profile pictures (Google photo or your own).
+[`0002_grants.sql`](supabase/migrations/0002_grants.sql), [`0003_avatars.sql`](supabase/migrations/0003_avatars.sql)
+and [`0004_social.sql`](supabase/migrations/0004_social.sql) (all safe to repeat).
+0003 adds profile pictures, 0004 adds reactions on sent films, plan times and your streaming services.
 
 ## 2. Web version + sign-in links (2 min)
 1. GitHub → repo **Settings → Pages → Build and deployment → Source: GitHub Actions**.

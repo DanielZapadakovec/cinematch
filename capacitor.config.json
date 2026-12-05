@@ -25,6 +25,10 @@
         "apple": false,
         "twitter": false
       }
+    },
+    "LocalNotifications": {
+      "smallIcon": "ic_stat_cinematch",
+      "iconColor": "#DC2F02"
     }
   }
 }

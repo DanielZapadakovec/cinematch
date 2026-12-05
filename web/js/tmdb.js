@@ -79,33 +79,38 @@ window.TMDB = (() => {
   // More titles for the deck: discover by the user's genres, page by page
   const MOVIE_IDS = { Action: 28, Adventure: 12, Animation: 16, Comedy: 35, Crime: 80, Documentary: 99, Drama: 18, Fantasy: 14, History: 36, Horror: 27, Musical: 10402, Mystery: 9648, Romance: 10749, 'Sci-Fi': 878, Thriller: 53 };
   const TV_IDS = { Action: 10759, Adventure: 10759, Animation: 16, Comedy: 35, Crime: 80, Documentary: 99, Drama: 18, Fantasy: 10765, History: 10768, Mystery: 9648, 'Sci-Fi': 10765 };
-  async function more(page, genres = []) {
+  async function more(page, genres = [], providerIds = []) {
     const mv = [...new Set(genres.map(g => MOVIE_IDS[g]).filter(Boolean))].join('|');
     const tv = [...new Set(genres.map(g => TV_IDS[g]).filter(Boolean))].join('|');
+    const pv = providerIds.length ? { with_watch_providers: providerIds.join('|'), watch_region: C.TMDB_REGION || 'SK' } : {};
     const [a, b] = await Promise.all([
-      get('/discover/movie', { page, sort_by: 'popularity.desc', 'vote_count.gte': 200, ...(mv ? { with_genres: mv } : {}) }),
-      get('/discover/tv', { page, sort_by: 'popularity.desc', 'vote_count.gte': 100, ...(tv ? { with_genres: tv } : {}) })
+      get('/discover/movie', { page, sort_by: 'popularity.desc', 'vote_count.gte': 200, ...(mv ? { with_genres: mv } : {}), ...pv }),
+      get('/discover/tv', { page, sort_by: 'popularity.desc', 'vote_count.gte': 100, ...(tv ? { with_genres: tv } : {}), ...pv })
     ]);
     return [...a.results.map(i => map(i, 'movie')), ...b.results.map(i => map(i, 'tv'))].filter(m => m.poster);
   }
 
-  // YouTube key of the best trailer (official trailer > trailer > teaser). Works for demo titles too, by searching.
-  const trailers = {};
-  function trailer(m) {
-    if (trailers[m.id]) return trailers[m.id];
-    return trailers[m.id] = (async () => {
+  // One request per title: best YouTube trailer + where it streams in the region (TMDB / JustWatch data)
+  const infos = {};
+  function info(m) {
+    if (infos[m.id]) return infos[m.id];
+    return infos[m.id] = (async () => {
       const type = m.k === 'Series' ? 'tv' : 'movie';
       let id = m.tmdbId;
       if (!id) {
         const r = await get('/search/' + type, { query: m.t, ...(m.y ? (type === 'tv' ? { first_air_date_year: m.y } : { year: m.y }) : {}) });
-        id = r.results && r.results[0] && r.results[0].id; if (!id) return null;
+        id = r.results && r.results[0] && r.results[0].id; if (!id) return { trailer: null, providers: null };
       }
-      const d = await get(`/${type}/${id}`, { append_to_response: 'videos', include_video_language: 'en,null' });
+      const d = await get(`/${type}/${id}`, { append_to_response: 'videos,watch/providers', include_video_language: 'en,null' });
       const v = ((d.videos && d.videos.results) || []).filter(x => x.site === 'YouTube');
       const pick = v.find(x => x.type === 'Trailer' && x.official) || v.find(x => x.type === 'Trailer') || v.find(x => x.type === 'Teaser') || v[0];
-      return pick ? pick.key : null;
-    })().catch(() => { delete trailers[m.id]; return null; });
+      const reg = ((d['watch/providers'] || {}).results || {})[C.TMDB_REGION || 'SK'] || {};
+      const prov = list => (list || []).map(p => ({ id: p.provider_id, name: p.provider_name, logo: posterUrl(p.logo_path, 'w92') }));
+      return { trailer: pick ? pick.key : null, providers: { stream: prov(reg.flatrate), rent: prov(reg.rent), buy: prov(reg.buy), link: reg.link || '' } };
+    })().catch(() => { delete infos[m.id]; return { trailer: null, providers: null }; });
   }
+  const trailer = m => info(m).then(x => x.trailer);
+  const providers = m => info(m).then(x => x.providers);
 
   // Titles referenced by friends / plans that are not in the loaded lists
   async function byIds(ids) {
@@ -133,5 +138,5 @@ window.TMDB = (() => {
     return m;
   }
 
-  return { enabled, get, loadCatalog, more, trailer, byIds, details, posterUrl };
+  return { enabled, get, loadCatalog, more, info, trailer, providers, byIds, details, posterUrl };
 })();

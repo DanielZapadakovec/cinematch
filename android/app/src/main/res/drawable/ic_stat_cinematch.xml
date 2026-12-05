@@ -1,0 +1,6 @@
+<!-- Monochrome notification icon (Android tints it). Heart with a play button, from the app icon. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp" android:height="24dp" android:viewportWidth="24" android:viewportHeight="24">
+    <path android:fillColor="#FFFFFFFF"
+        android:pathData="M12,21.2s-7.6,-4.6 -9.4,-9.2C1.2,8.5 3.3,5 6.8,5c2.1,0 3.5,1 4.2,2.3C11.7,6 13.1,5 15.2,5c3.5,0 5.6,3.5 4.2,7C17.6,16.6 12,21.2 12,21.2zM10.2,9.2v5.6l4.6,-2.8z"/>
+</vector>

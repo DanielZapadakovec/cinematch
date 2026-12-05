@@ -45,8 +45,8 @@ window.Cloud = (() => {
     const [swipes, watched, sends, events, xp] = await Promise.all([
       db.from('swipes').select('user_id,movie_id,dir,day').in('user_id', people).limit(10000).then(ok),
       db.from('watched').select('user_id,movie_id,seen,rating').in('user_id', people).limit(10000).then(ok),
-      db.from('film_sends').select('id,from_id,to_id,movie_id,day,handled').or(`from_id.eq.${uid},to_id.eq.${uid}`).gte('day', sinceDay).limit(5000).then(ok),
-      db.from('events').select('id,host_id,title,date,cands,winner,event_guests(user_id),votes(user_id,movie_id)').gte('date', fromDay).order('date').then(ok),
+      db.from('film_sends').select('*').or(`from_id.eq.${uid},to_id.eq.${uid}`).gte('day', sinceDay).limit(5000).then(ok),
+      db.from('events').select('*,event_guests(user_id),votes(user_id,movie_id)').gte('date', fromDay).order('date').then(ok),
       db.from('xp_log').select('key').eq('user_id', uid).limit(20000).then(ok)
     ]);
     const ids = new Set(friends);
@@ -69,6 +69,7 @@ window.Cloud = (() => {
   const unswipe = async movie_id => ok(await client().from('swipes').delete().eq('user_id', uid).eq('movie_id', movie_id));
   const gainXp = async (key, amount) => ok(await client().rpc('gain_xp', { reward_key: key.slice(0, 120), amount }));
   const send = async (toIds, movie_id, day) => ok(await client().from('film_sends').insert(toIds.map(to_id => ({ from_id: uid, to_id, movie_id, day }))));
+  const react = async (from_id, movie_id, day, reaction) => ok(await client().from('film_sends').update({ reaction }).eq('to_id', uid).eq('from_id', from_id).eq('movie_id', movie_id).eq('day', day));
   const handled = async (from_id, movie_id, day) => ok(await client().from('film_sends').update({ handled: true }).eq('to_id', uid).eq('from_id', from_id).eq('movie_id', movie_id).eq('day', day));
   async function setWatched(movie_id, seen, rating) {
     if (!seen) return ok(await client().from('watched').delete().eq('user_id', uid).eq('movie_id', movie_id));
@@ -85,6 +86,7 @@ window.Cloud = (() => {
     unsubscribe();
     channel = client().channel('cm-' + uid)
       .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'film_sends', filter: `to_id=eq.${uid}` }, p => h.sent && h.sent(p.new))
+      .on('postgres_changes', { event: 'UPDATE', schema: 'public', table: 'film_sends', filter: `from_id=eq.${uid}` }, p => h.reacted && h.reacted(p.new))
       .on('postgres_changes', { event: '*', schema: 'public', table: 'votes' }, p => h.votes && h.votes(p))
       .on('postgres_changes', { event: '*', schema: 'public', table: 'friendships', filter: `user_id=eq.${uid}` }, () => h.friends && h.friends())
       .subscribe();
@@ -93,7 +95,7 @@ window.Cloud = (() => {
 
   return {
     configured, reachable, session, onAuth, signUp, signIn, googleWeb, googleIdToken, resetPassword, signOut,
-    load, search, addFriend, removeFriend, updateProfile, swipe, unswipe, gainXp, send, handled, setWatched,
+    load, search, addFriend, removeFriend, updateProfile, swipe, unswipe, gainXp, send, handled, react, setWatched,
     createEvent, vote, setWinner, updateEvent, deleteEvent, subscribe, unsubscribe, get uid() { return uid; }
   };
 })();
