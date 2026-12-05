@@ -36,7 +36,7 @@ npm run serve        # http://localhost:8000
    (allow "Install unknown apps" for your browser or file manager).
 
 ### Option B: on your computer
-Needs Node 20+, JDK 21 and Android Studio (or the Android SDK command-line tools).
+Needs Node 22+ (24 recommended), JDK 21 and Android Studio (or the Android SDK command-line tools).
 ```
 npm install
 npm run apk          # = cap sync + gradlew assembleDebug
