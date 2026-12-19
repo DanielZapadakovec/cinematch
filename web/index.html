@@ -189,10 +189,10 @@ h2 .ic{width:22px;height:22px;color:var(--accent-ink)}
 
 /* tab bar */
 .tabs{position:absolute;left:12px;right:12px;bottom:calc(var(--sb) + 10px);display:grid;grid-template-columns:repeat(4,1fr);gap:4px;padding:6px;border-radius:var(--r-bar);background:var(--glass);backdrop-filter:blur(24px) saturate(1.5);-webkit-backdrop-filter:blur(24px) saturate(1.5);box-shadow:var(--shadow),inset 0 0 0 1px var(--line);z-index:5}
-.tab{position:relative;display:flex;flex-direction:column;align-items:center;gap:1px;padding:6px 0 4px;border-radius:calc(var(--r-bar) - 6px);font:400 17px/1 var(--display);text-transform:uppercase;letter-spacing:.04em;color:var(--mute);transition:background .2s,color .2s,transform .12s}
-.tab .ic{width:24px;height:24px}
+.tab{position:relative;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:1px;min-height:52px;padding:0;border-radius:calc(var(--r-bar) - 6px);font:400 17px/1 var(--display);text-transform:uppercase;letter-spacing:.04em;color:var(--mute);transition:background .2s,color .2s,transform .12s}
+.tab .ic{width:28px;height:28px}
 .tab.on{color:var(--accent-ink);background:var(--accent-soft);text-shadow:0 0 8px var(--glow-c)}
-.tab .dotn{position:absolute;top:2px;left:calc(50% + 6px);min-width:18px;height:18px;padding:0 5px;border-radius:5px;background:var(--accent);color:var(--on-accent);font:700 11px/18px var(--mono);text-align:center;box-shadow:0 0 10px var(--glow-c)}
+.tab .dotn{position:absolute;top:6px;left:calc(50% + 6px);min-width:18px;height:18px;padding:0 5px;border-radius:5px;background:var(--accent);color:var(--on-accent);font:700 11px/18px var(--mono);text-align:center;box-shadow:0 0 10px var(--glow-c)}
 
 /* progress & levels */
 .ringbox{display:grid;grid-template-columns:auto 1fr;gap:18px;align-items:center;padding:20px}
@@ -466,10 +466,10 @@ document.querySelectorAll('#splash .wv').forEach(p=>{const y=+p.dataset.y,a=+p.d
   <section class="view" id="v-plan"></section>
   <section class="view" id="v-profile"></section>
   <nav class="tabs">
-   <button class="tab" data-v="discover"><svg class="ic"><use href="#i-discover"/></svg>Discover</button>
-   <button class="tab" data-v="friends"><svg class="ic"><use href="#i-friends"/></svg>Friends<span class="dotn" id="inboxDot" hidden></span></button>
-   <button class="tab" data-v="plan"><svg class="ic"><use href="#i-calendar"/></svg>Calendar</button>
-   <button class="tab" data-v="profile"><svg class="ic"><use href="#i-profile"/></svg>Profile</button>
+   <button class="tab" data-v="discover" aria-label="Discover" title="Discover"><svg class="ic"><use href="#i-discover"/></svg></button>
+   <button class="tab" data-v="friends" aria-label="Friends" title="Friends"><svg class="ic"><use href="#i-friends"/></svg><span class="dotn" id="inboxDot" hidden></span></button>
+   <button class="tab" data-v="plan" aria-label="Calendar" title="Calendar"><svg class="ic"><use href="#i-calendar"/></svg></button>
+   <button class="tab" data-v="profile" aria-label="Profile" title="Profile"><svg class="ic"><use href="#i-profile"/></svg></button>
   </nav>
  </section>
 </div>
